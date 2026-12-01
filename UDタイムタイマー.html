@@ -1,0 +1,1734 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>がっこう用 UDタイムタイマー</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: BIZ UDPGothic (UDフォント) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
+
+  <style>
+    /* ユニバーサルデザインフォント（UDフォント）の指定 */
+    :root {
+      --font-ud: 'BIZ UDPGothic', 'UD Digi Kyokasho N-R', 'Hiragino Maru Gothic ProN', 'Yu Gothic', 'Meiryo', sans-serif;
+    }
+
+    body {
+      font-family: var(--font-ud);
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    /* 数字の等幅表示でカウントダウン時のガタつきを防止 */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ルビ（ふりがな）のスタイル調整 */
+    ruby {
+      ruby-align: center;
+    }
+    rt {
+      font-size: 0.55em;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    /* ひらがなモード時にルビを非表示にする制御 */
+    body.hiragana-mode rt {
+      display: none;
+    }
+
+    /* 盤面ドラッグ時のカーソル */
+    .dial-interactive {
+      cursor: grab;
+      touch-action: none;
+    }
+    .dial-interactive:active {
+      cursor: grabbing;
+    }
+
+    /* ボタンの確実なクリック・タップ反応 */
+    button {
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button svg {
+      pointer-events: none;
+    }
+
+    /* アラーム終了時の優しい点滅アニメーション */
+    @keyframes alarm-pulse {
+      0%, 100% { background-color: rgba(254, 240, 138, 0.95); }
+      50% { background-color: rgba(254, 202, 202, 0.95); }
+    }
+    .alarm-flashing {
+      animation: alarm-pulse 1.2s infinite ease-in-out;
+    }
+
+    /* リセット実行時のフィードバックアニメーション */
+    @keyframes reset-flash {
+      0% { transform: scale(0.96); }
+      50% { transform: scale(1.02); }
+      100% { transform: scale(1); }
+    }
+    .animate-reset-pop {
+      animation: reset-flash 0.25s ease-out;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen transition-colors duration-300 flex flex-col">
+
+  <!-- =====================================================================
+       ミニモード中（別窓で右下最前面表示中）の親画面側案内バナー
+       ===================================================================== -->
+  <div id="pip-active-banner" class="hidden flex-1 flex-col items-center justify-center p-6 text-center max-w-2xl mx-auto">
+    <div class="bg-white dark-target border-4 border-indigo-600 rounded-3xl p-8 sm:p-10 shadow-xl w-full flex flex-col items-center gap-5">
+      <div class="w-20 h-20 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
+        <svg class="w-11 h-11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+          <rect x="12" y="9" width="8" height="6" rx="1" fill="currentColor" fill-opacity="0.25"/>
+        </svg>
+      </div>
+      <h2 class="text-2xl sm:text-3xl font-bold text-slate-900" data-text="pip_banner_title">
+        <ruby>右下<rt>みぎした</rt></ruby>に <ruby>最前面<rt>さいぜんめん</rt></ruby>で <ruby>表示中<rt>ひょうじちゅう</rt></ruby>です
+      </h2>
+      <p class="text-base sm:text-lg text-slate-700 font-bold leading-relaxed" data-text="pip_banner_desc">
+        ほかのサイトや スライドを <ruby>開<rt>ひら</rt></ruby>いても、<ruby>画面<rt>がめん</rt></ruby>の <ruby>右下<rt>みぎした</rt></ruby>に いちばん<ruby>上<rt>うえ</rt></ruby>で <ruby>表示<rt>ひょうじ</rt></ruby>されつづけます。
+      </p>
+      <div class="flex flex-wrap items-center justify-center gap-3 w-full mt-2">
+        <button type="button" id="btn-banner-exit-mini" class="py-4 px-8 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xl shadow-md transition active:scale-95 flex items-center gap-2 border-b-4 border-indigo-800">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+          <span data-text="btn_return_large">もとの <ruby>大<rt>おお</rt></ruby>きさに もどす</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       通常モード（メイン画面）
+       ===================================================================== -->
+  <div id="normal-mode-container" class="flex-1 flex flex-col max-w-6xl w-full mx-auto px-3 sm:px-6 py-3 sm:py-5">
+    
+    <!-- ヘッダーバー -->
+    <header class="flex flex-wrap items-center justify-between gap-2 pb-3 sm:pb-4 border-b border-slate-200/80">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-rose-600 text-white flex items-center justify-center shadow-sm flex-shrink-0">
+          <svg class="w-6 h-6 sm:w-7 sm:h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M10 2h4"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-2xl font-bold tracking-tight leading-snug">
+            がっこう<ruby>用<rt>よう</rt></ruby> UDタイムタイマー
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-600 font-bold" data-text="app_subtitle">
+            <ruby>残<rt>のこ</rt></ruby>りの <ruby>時間<rt>じかん</rt></ruby>が <ruby>見<rt>み</rt></ruby>えるタイマー
+          </p>
+        </div>
+      </div>
+
+      <!-- ツールバーボタン群 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- ふりがな / ひらがな切替ボタン -->
+        <button type="button" id="btn-toggle-kana" class="px-3 py-2.5 rounded-xl bg-white dark-target border-2 border-slate-300 hover:border-indigo-500 text-sm sm:text-base font-bold shadow-sm transition flex items-center gap-1.5" title="ひらがな表示に切り替えます">
+          <svg class="w-5 h-5 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>
+          </svg>
+          <span id="kana-mode-label">ひらがな表示</span>
+        </button>
+
+        <!-- 小さくする（右下・最前面ミニモード）ボタン -->
+        <button type="button" id="btn-enter-mini" class="px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm sm:text-base font-bold shadow-sm transition flex items-center gap-1.5" title="画面の右下に小さくして最前面に表示します">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+          <span data-text="btn_mini"><ruby>小<rt>ちい</rt></ruby>さくする</span>
+        </button>
+
+        <!-- 設定（おと・いろ）ボタン -->
+        <button type="button" id="btn-toggle-settings" class="px-3 py-2.5 rounded-xl bg-white dark-target border-2 border-slate-300 hover:border-slate-500 text-sm sm:text-base font-bold shadow-sm transition flex items-center gap-1.5">
+          <svg class="w-5 h-5 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span data-text="btn_settings"><ruby>設定<rt>せってい</rt></ruby></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 設定パネル（折りたたみ式） -->
+    <section id="settings-panel" class="hidden mt-3 p-4 sm:p-5 rounded-2xl bg-white dark-target border-2 border-slate-300 shadow-lg">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-200">
+        <h2 class="text-base sm:text-lg font-bold flex items-center gap-2">
+          <svg class="w-5 h-5 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+          </svg>
+          <span data-text="settings_title">タイマーの <ruby>設定<rt>せってい</rt></ruby>（おと・いろ）</span>
+        </h2>
+        <button type="button" id="btn-close-settings" class="p-2 rounded-xl hover:bg-slate-100 text-slate-600 font-bold" aria-label="設定をとじる">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <!-- 1. アラーム音の設定 -->
+        <div class="space-y-3 p-3.5 rounded-xl bg-slate-50 dark-sub border border-slate-200">
+          <label class="block text-sm font-bold text-slate-700" data-text="sound_type">
+            アラームの <ruby>音<rt>おと</rt></ruby>
+          </label>
+          <select id="select-sound" class="w-full p-2.5 rounded-xl border-2 border-slate-300 bg-white text-slate-900 font-bold text-base focus:border-indigo-500 focus:outline-none">
+            <option value="chime">1. やさしいチャイム（キンコンカンコン）</option>
+            <option value="marimba">2. 木琴（ポロンポロン）</option>
+            <option value="bird">3. 小鳥のさえずり（ピピッ）</option>
+            <option value="beep">4. 電子ベル（ピピピピッ）</option>
+            <option value="glockenspiel">5. 鉄琴の和音（キラキラ）</option>
+            <option value="none">6. 音なし（画面の点滅のみ）</option>
+          </select>
+
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <label for="input-volume" class="text-sm font-bold text-slate-700 whitespace-nowrap" data-text="volume">
+              <ruby>音量<rt>おんりょう</rt></ruby>
+            </label>
+            <input id="input-volume" type="range" min="0" max="1" step="0.1" value="0.7" class="w-full accent-indigo-600 cursor-pointer">
+            <button type="button" id="btn-test-sound" class="px-3 py-2 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-bold text-sm whitespace-nowrap transition">
+              <span data-text="test_sound">▶ ためし<ruby>聴<rt>ぎ</rt></ruby>き</span>
+            </button>
+          </div>
+
+          <div class="pt-1">
+            <label class="block text-sm font-bold text-slate-700 mb-1" data-text="sound_duration">
+              <ruby>鳴<rt>な</rt></ruby>らす <ruby>時間<rt>じかん</rt></ruby>
+            </label>
+            <select id="select-duration" class="w-full p-2 rounded-xl border-2 border-slate-300 bg-white text-slate-900 font-bold text-sm">
+              <option value="once">1回だけ鳴らす</option>
+              <option value="5sec" selected>5秒間鳴らす（おすすめ）</option>
+              <option value="loop">止めるまで鳴らす</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 2. 円盤の色（CUD・視覚過敏配慮） -->
+        <div class="space-y-3 p-3.5 rounded-xl bg-slate-50 dark-sub border border-slate-200">
+          <label class="block text-sm font-bold text-slate-700" data-text="disk_color">
+            タイマーの <ruby>色<rt>いろ</rt></ruby>（CUD配慮）
+          </label>
+          <div class="grid grid-cols-3 gap-2" id="color-palette">
+            <!-- JSでカラーボタンを生成 -->
+          </div>
+          <label class="flex items-center gap-2 pt-2 cursor-pointer text-sm font-bold">
+            <input type="checkbox" id="chk-warning-color" checked class="w-5 h-5 rounded accent-amber-500">
+            <span data-text="warning_opt"><ruby>残<rt>のこ</rt></ruby>り3分で <ruby>黄色<rt>きいろ</rt></ruby>にする</span>
+          </label>
+        </div>
+
+        <!-- 3. 背景テーマ・表示オプション -->
+        <div class="space-y-3 p-3.5 rounded-xl bg-slate-50 dark-sub border border-slate-200">
+          <label class="block text-sm font-bold text-slate-700" data-text="screen_theme">
+            <ruby>画面<rt>がめん</rt></ruby>の <ruby>見<rt>み</rt></ruby>やすさ
+          </label>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-theme="light" class="theme-btn p-2.5 rounded-xl border-2 border-indigo-600 bg-white text-slate-900 font-bold text-sm">しろ</button>
+            <button type="button" data-theme="cream" class="theme-btn p-2.5 rounded-xl border-2 border-slate-300 bg-[#FDFBF7] text-slate-900 font-bold text-sm">クリーム</button>
+            <button type="button" data-theme="dark" class="theme-btn p-2.5 rounded-xl border-2 border-slate-300 bg-slate-900 text-white font-bold text-sm">くろ（反転）</button>
+          </div>
+
+          <div class="space-y-2 pt-2">
+            <label class="flex items-center gap-2 cursor-pointer text-sm font-bold">
+              <input type="checkbox" id="chk-show-digital" checked class="w-5 h-5 rounded accent-indigo-600">
+              <span data-text="show_digital">デジタルの <ruby>数字<rt>すうじ</rt></ruby>を <ruby>表示<rt>ひょうじ</rt></ruby></span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-sm font-bold">
+              <input type="checkbox" id="chk-show-seconds" checked class="w-5 h-5 rounded accent-indigo-600">
+              <span data-text="show_seconds">「<ruby>秒<rt>びょう</rt></ruby>」も <ruby>表示<rt>ひょうじ</rt></ruby>する</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- メインコンテンツ（左：視覚タイマー盤面 / 右：デジタル表示＆操作パネル） -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-center py-3 sm:py-5">
+      
+      <!-- 左側：視覚的タイムタイマー（SVG円盤） -->
+      <div class="lg:col-span-7 flex flex-col items-center justify-center">
+        <div id="dial-card" class="relative w-full max-w-[340px] sm:max-w-[440px] md:max-w-[480px] aspect-square bg-white dark-target rounded-3xl shadow-md border-2 border-slate-200 p-3 sm:p-5 flex items-center justify-center">
+          <svg id="timer-svg" viewBox="0 0 400 400" class="w-full h-full dial-interactive select-none" aria-label="残り時間を示す視覚タイマー盤面">
+            <!-- 外枠と背景円 -->
+            <circle cx="200" cy="200" r="158" fill="#ffffff" stroke="#cbd5e1" stroke-width="3" id="dial-bg-circle" />
+            
+            <!-- 残り時間の扇形（赤い円盤） -->
+            <path id="timer-sector" d="" fill="#E11D48" />
+
+            <!-- 目盛り線と数字（JSで0〜60を自動生成） -->
+            <g id="dial-ticks-and-numbers"></g>
+
+            <!-- ドラッグ操作用のつまみハンドル -->
+            <g id="dial-handle" class="transition-transform duration-75">
+              <circle cx="200" cy="42" r="14" fill="#ffffff" stroke="#1e293b" stroke-width="3.5" />
+              <circle cx="200" cy="42" r="5" fill="#1e293b" />
+            </g>
+
+            <!-- 中心の軸（実際のタイムタイマー風ノブ） -->
+            <circle cx="200" cy="200" r="18" fill="#1e293b" stroke="#ffffff" stroke-width="3" />
+            <circle cx="200" cy="200" r="6" fill="#94a3b8" />
+          </svg>
+        </div>
+        <p class="mt-2.5 text-xs sm:text-sm text-slate-600 font-bold text-center" data-text="dial_hint">
+          👆 <ruby>円<rt>えん</rt></ruby>を ゆびや マウスで なぞって <ruby>時間<rt>じかん</rt></ruby>を セットできます
+        </p>
+      </div>
+
+      <!-- 右側：デジタル数字表示 ＆ スタート・リセット・時間設定 -->
+      <div class="lg:col-span-5 flex flex-col gap-4">
+        
+        <!-- デジタル残り時間カード -->
+        <div id="digital-card" class="bg-white dark-target rounded-3xl shadow-md border-2 border-slate-200 p-4 sm:p-6 text-center relative">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-sm sm:text-base font-bold text-slate-600" data-text="remaining_label">
+              <ruby>残<rt>のこ</rt></ruby>りの <ruby>時間<rt>じかん</rt></ruby>
+            </span>
+            <span id="set-time-indicator" class="px-3 py-1 rounded-full text-xs sm:text-sm font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+              セット：10分
+            </span>
+          </div>
+
+          <div id="digital-display" class="text-6xl sm:text-7xl md:text-8xl font-bold tabular-nums tracking-tight my-2 text-slate-900">
+            10:00
+          </div>
+
+          <div class="mt-1">
+            <span id="status-badge" class="px-4 py-1 rounded-full text-sm font-bold bg-slate-100 text-slate-700">
+              <ruby>止<rt>と</rt></ruby>まっています
+            </span>
+          </div>
+        </div>
+
+        <!-- メイン操作ボタン（スタート / 一時停止 ＆ もどす[リセット]） -->
+        <div class="grid grid-cols-12 gap-3">
+          <button type="button" id="btn-start-pause" class="col-span-7 py-4 sm:py-5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xl sm:text-2xl shadow-md transition flex items-center justify-center gap-2.5 border-b-4 border-emerald-800">
+            <svg id="icon-start-pause" class="w-7 h-7 sm:w-8 sm:h-8 fill-current" viewBox="0 0 24 24">
+              <polygon points="5 3 19 12 5 21 5 3"/>
+            </svg>
+            <span id="text-start-pause">スタート</span>
+          </button>
+
+          <!-- もどす（リセット）ボタン -->
+          <button type="button" id="btn-reset" class="col-span-5 py-4 sm:py-5 px-3 rounded-2xl bg-slate-200 hover:bg-slate-300 active:bg-slate-400 active:scale-95 text-slate-900 font-bold text-lg sm:text-xl shadow-md transition flex flex-col items-center justify-center leading-tight border-b-4 border-slate-400" title="もとの時間にもどします（すでに元の時間なら0にします）">
+            <div class="flex items-center gap-1.5">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+              </svg>
+              <span id="text-reset-main">もどす</span>
+            </div>
+            <span id="subtext-reset-main" class="text-[11px] sm:text-xs font-bold text-slate-600 mt-0.5">リセット</span>
+          </button>
+        </div>
+
+        <!-- 微調整ボタン（+1分 / -1分 / +10秒 / -10秒） -->
+        <div class="bg-white dark-target rounded-2xl p-3 sm:p-4 border-2 border-slate-200 shadow-sm">
+          <div class="text-xs sm:text-sm font-bold text-slate-600 mb-2" data-text="adjust_label">
+            <ruby>時間<rt>じかん</rt></ruby>を <ruby>変<rt>か</rt></ruby>える
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" data-adjust="-60" class="adjust-btn py-2.5 px-1 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-900 font-bold text-sm sm:text-base border border-slate-300">
+              −1<ruby>分<rt>ふん</rt></ruby>
+            </button>
+            <button type="button" data-adjust="60" class="adjust-btn py-2.5 px-1 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-900 font-bold text-sm sm:text-base border border-slate-300">
+              ＋1<ruby>分<rt>ふん</rt></ruby>
+            </button>
+            <button type="button" data-adjust="-10" class="adjust-btn py-2.5 px-1 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-900 font-bold text-sm sm:text-base border border-slate-300">
+              −10<ruby>秒<rt>びょう</rt></ruby>
+            </button>
+            <button type="button" data-adjust="10" class="adjust-btn py-2.5 px-1 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-900 font-bold text-sm sm:text-base border border-slate-300">
+              ＋10<ruby>秒<rt>びょう</rt></ruby>
+            </button>
+          </div>
+        </div>
+
+        <!-- よく使う時間（クイックプリセット） -->
+        <div class="bg-white dark-target rounded-2xl p-3 sm:p-4 border-2 border-slate-200 shadow-sm">
+          <div class="text-xs sm:text-sm font-bold text-slate-600 mb-2" data-text="preset_label">
+            ⚡ よく <ruby>使<rt>つか</rt></ruby>う <ruby>時間<rt>じかん</rt></ruby>
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" data-minutes="1" class="preset-btn py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 font-bold text-base sm:text-lg border border-indigo-200">1分</button>
+            <button type="button" data-minutes="3" class="preset-btn py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 font-bold text-base sm:text-lg border border-indigo-200">3分</button>
+            <button type="button" data-minutes="5" class="preset-btn py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 font-bold text-base sm:text-lg border border-indigo-200">5分</button>
+            <button type="button" data-minutes="10" class="preset-btn py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 font-bold text-base sm:text-lg border border-indigo-200">10分</button>
+            <button type="button" data-minutes="15" class="preset-btn py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 font-bold text-base sm:text-lg border border-indigo-200">15分</button>
+            <button type="button" data-minutes="20" class="preset-btn py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 font-bold text-base sm:text-lg border border-indigo-200">20分</button>
+            <button type="button" data-minutes="30" class="preset-btn py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 font-bold text-base sm:text-lg border border-indigo-200">30分</button>
+            <button type="button" data-minutes="45" class="preset-btn py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-900 font-bold text-base sm:text-lg border border-indigo-200">45分</button>
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- =====================================================================
+       アラーム終了時の視覚的お知らせオーバーレイ
+       ===================================================================== -->
+  <div id="alarm-overlay" class="hidden fixed inset-0 z-50 alarm-flashing flex-col items-center justify-center p-6 text-center">
+    <div class="bg-white border-4 border-rose-600 rounded-3xl p-8 sm:p-12 shadow-2xl max-w-lg w-full flex flex-col items-center gap-5">
+      <div class="w-24 h-24 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center animate-bounce">
+        <svg class="w-14 h-14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+        </svg>
+      </div>
+      <h2 class="text-3xl sm:text-5xl font-bold text-slate-900" data-text="timeup_title">
+        <ruby>時間<rt>じかん</rt></ruby>になりました！
+      </h2>
+      <p class="text-lg sm:text-xl font-bold text-slate-700" data-text="timeup_sub">
+        おわりの <ruby>合図<rt>あいず</rt></ruby>です
+      </p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
+        <button type="button" id="btn-stop-alarm" class="py-4 px-5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xl shadow-lg active:scale-95 transition border-b-4 border-rose-800">
+          おとを とめる
+        </button>
+        <button type="button" id="btn-alarm-reset" class="py-4 px-5 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-900 font-bold text-xl shadow-lg active:scale-95 transition border-b-4 border-slate-400">
+          もどす
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       ミニモード（画面右下固定・最前面フォールバック用ウィジェット）
+       ===================================================================== -->
+  <div id="mini-mode-widget" class="hidden fixed bottom-4 right-4 z-[9999] bg-white/95 backdrop-blur-md border-4 border-slate-800 rounded-3xl shadow-2xl p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5 select-none max-w-[96vw]">
+    
+    <!-- 右下固定バッジ -->
+    <div class="px-2 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold flex flex-col items-center justify-center leading-tight">
+      <span>右下</span>
+      <span>固定</span>
+    </div>
+
+    <!-- ミニ視覚タイマー（小型SVG） -->
+    <div class="w-14 h-14 sm:w-16 sm:h-16 flex-shrink-0">
+      <svg viewBox="0 0 100 100" class="w-full h-full">
+        <circle cx="50" cy="50" r="45" fill="#f8fafc" stroke="#94a3b8" stroke-width="3" />
+        <path id="mini-timer-sector" d="" fill="#E11D48" />
+        <circle cx="50" cy="50" r="6" fill="#1e293b" />
+      </svg>
+    </div>
+
+    <!-- ミニデジタル時間と位置リセット -->
+    <div class="flex flex-col">
+      <div id="mini-digital-display" class="text-2xl sm:text-3xl font-bold tabular-nums text-slate-900 leading-none">
+        10:00
+      </div>
+      <div class="flex items-center gap-1 mt-1.5">
+        <span class="px-2 py-0.5 text-[11px] font-bold rounded bg-slate-100 text-slate-700 border border-slate-300">
+          右下・最前面表示
+        </span>
+      </div>
+    </div>
+
+    <!-- ミニ操作ボタン（スタート/一時停止 ＆ もどす[リセット] ＆ 大きく戻す） -->
+    <div class="flex items-center gap-1.5 sm:gap-2 ml-1">
+      <button type="button" id="btn-mini-start-pause" class="p-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow active:scale-95 transition" title="スタート / 一時停止">
+        <svg id="icon-mini-start-pause" class="w-5 h-5 sm:w-6 sm:h-6 fill-current" viewBox="0 0 24 24">
+          <polygon points="5 3 19 12 5 21 5 3"/>
+        </svg>
+      </button>
+
+      <!-- ミニモード用「もどす（リセット）」ボタン -->
+      <button type="button" id="btn-mini-reset" class="px-2.5 py-3 rounded-2xl bg-slate-200 hover:bg-slate-300 active:bg-slate-400 text-slate-900 font-bold text-xs sm:text-sm shadow active:scale-95 transition flex items-center gap-1 border border-slate-400" title="もどす（リセット）">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+        <span id="text-mini-reset">もどす</span>
+      </button>
+
+      <button type="button" id="btn-exit-mini" class="px-2.5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm shadow active:scale-95 transition flex items-center gap-1" title="元の大きさに戻す">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+        </svg>
+        <span class="hidden sm:inline" data-text="btn_expand">大きく</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       JavaScript ロジック（堅牢なリセット制御・タイマー・Web Audio API）
+       ===================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ===================================================================
+      // 1. 状態管理 (State)
+      // ===================================================================
+      const state = {
+        totalSeconds: 600,       // セットされた基準時間（秒）デフォルト10分
+        remainingSeconds: 600,   // 現在の残り時間（秒）
+        isRunning: false,        // カウントダウン動作中フラグ
+        isAlarming: false,       // アラーム鳴動中フラグ
+        timerInterval: null,     // setInterval ID
+        lastTickTime: null,      // 正確な経過時間計測用
+
+        // カスタマイズ設定
+        diskColor: '#E11D48',    // メイン円盤カラー（CUD対応レッド）
+        warningColor: '#F59E0B', // 残り時間わずか時の警告カラー（アンバー）
+        useWarningColor: true,   // 残り3分で色を変えるか
+        theme: 'light',          // 'light' | 'cream' | 'dark'
+        hiraganaMode: false,     // true: すべてひらがな / false: 漢字＋ふりがな
+        showDigital: true,       // デジタル数字表示
+        showSeconds: true,       // 秒表示
+
+        // アラーム音設定
+        soundType: 'chime',
+        volume: 0.7,
+        soundDuration: '5sec',
+        alarmLoopTimer: null,
+        alarmStopTimeout: null,
+
+        // 最前面小窓（Document PiP / 独立ポップアップ）管理
+        isMiniMode: false,
+        miniWindow: null,
+        miniWindowType: null // 'pip' | 'popup' | 'inline'
+      };
+
+      // CUD（カラーユニバーサルデザイン）＆視覚過敏配慮パレット
+      const colorOptions = [
+        { name: 'あか（標準）', hex: '#E11D48' },
+        { name: 'あお（落ち着き）', hex: '#0284C7' },
+        { name: 'みどり（安心）', hex: '#059669' },
+        { name: 'だいだい', hex: '#EA580C' },
+        { name: 'むらさき', hex: '#7C3AED' },
+        { name: 'くろ（強調）', hex: '#1E293B' }
+      ];
+
+      // ===================================================================
+      // 2. DOM要素の取得
+      // ===================================================================
+      const els = {
+        body: document.body,
+        normalContainer: document.getElementById('normal-mode-container'),
+        pipActiveBanner: document.getElementById('pip-active-banner'),
+        miniWidget: document.getElementById('mini-mode-widget'),
+        settingsPanel: document.getElementById('settings-panel'),
+        alarmOverlay: document.getElementById('alarm-overlay'),
+        dialCard: document.getElementById('dial-card'),
+
+        // SVG盤面関連
+        timerSvg: document.getElementById('timer-svg'),
+        dialBgCircle: document.getElementById('dial-bg-circle'),
+        timerSector: document.getElementById('timer-sector'),
+        miniTimerSector: document.getElementById('mini-timer-sector'),
+        dialTicksGroup: document.getElementById('dial-ticks-and-numbers'),
+        dialHandle: document.getElementById('dial-handle'),
+
+        // デジタル表示＆ステータス
+        digitalCard: document.getElementById('digital-card'),
+        digitalDisplay: document.getElementById('digital-display'),
+        miniDigitalDisplay: document.getElementById('mini-digital-display'),
+        setTimeIndicator: document.getElementById('set-time-indicator'),
+        statusBadge: document.getElementById('status-badge'),
+
+        // メイン操作ボタン
+        btnStartPause: document.getElementById('btn-start-pause'),
+        iconStartPause: document.getElementById('icon-start-pause'),
+        textStartPause: document.getElementById('text-start-pause'),
+        btnReset: document.getElementById('btn-reset'),
+        textResetMain: document.getElementById('text-reset-main'),
+        subtextResetMain: document.getElementById('subtext-reset-main'),
+
+        // ミニモード操作ボタン
+        btnMiniStartPause: document.getElementById('btn-mini-start-pause'),
+        iconMiniStartPause: document.getElementById('icon-mini-start-pause'),
+        btnMiniReset: document.getElementById('btn-mini-reset'),
+        textMiniReset: document.getElementById('text-mini-reset'),
+
+        // アラーム・その他ボタン
+        btnStopAlarm: document.getElementById('btn-stop-alarm'),
+        btnAlarmReset: document.getElementById('btn-alarm-reset'),
+        btnToggleKana: document.getElementById('btn-toggle-kana'),
+        kanaModeLabel: document.getElementById('kana-mode-label'),
+        btnEnterMini: document.getElementById('btn-enter-mini'),
+        btnExitMini: document.getElementById('btn-exit-mini'),
+        btnBannerExitMini: document.getElementById('btn-banner-exit-mini'),
+        btnToggleSettings: document.getElementById('btn-toggle-settings'),
+        btnCloseSettings: document.getElementById('btn-close-settings'),
+
+        // 設定コントロール
+        selectSound: document.getElementById('select-sound'),
+        inputVolume: document.getElementById('input-volume'),
+        btnTestSound: document.getElementById('btn-test-sound'),
+        selectDuration: document.getElementById('select-duration'),
+        colorPalette: document.getElementById('color-palette'),
+        chkWarningColor: document.getElementById('chk-warning-color'),
+        chkShowDigital: document.getElementById('chk-show-digital'),
+        chkShowSeconds: document.getElementById('chk-show-seconds')
+      };
+
+      // ===================================================================
+      // 3. SVG時計盤面の目盛り・数字の初期生成 (0〜60分)
+      // ===================================================================
+      function buildDialFace() {
+        const cx = 200;
+        const cy = 200;
+        const outerR = 158;
+        let svgContent = '';
+
+        for (let m = 0; m < 60; m++) {
+          const angleDeg = -m * 6;
+          const angleRad = (angleDeg - 90) * (Math.PI / 180);
+
+          const isMajor = m % 5 === 0;
+          const tickStartR = isMajor ? outerR - 14 : outerR - 7;
+          const tickEndR = outerR;
+
+          const x1 = cx + tickStartR * Math.cos(angleRad);
+          const y1 = cy + tickStartR * Math.sin(angleRad);
+          const x2 = cx + tickEndR * Math.cos(angleRad);
+          const y2 = cy + tickEndR * Math.sin(angleRad);
+
+          svgContent += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${isMajor ? '#1e293b' : '#94a3b8'}" stroke-width="${isMajor ? 3 : 1.5}" stroke-linecap="round" class="dial-tick" />`;
+
+          if (isMajor) {
+            const textR = outerR + 24;
+            const tx = cx + textR * Math.cos(angleRad);
+            const ty = cy + textR * Math.sin(angleRad);
+            const label = m === 0 ? '0' : String(m);
+
+            svgContent += `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="22" font-weight="700" fill="#0f172a" class="dial-number">${label}</text>`;
+          }
+        }
+
+        els.dialTicksGroup.innerHTML = svgContent;
+      }
+
+      // ===================================================================
+      // 4. 扇形（残り時間）のSVGパス計算と画面更新
+      // ===================================================================
+      function calculateSectorPath(cx, cy, r, minutesValue) {
+        if (minutesValue <= 0) return '';
+        if (minutesValue >= 60) {
+          return `M ${cx} ${cy - r} A ${r} ${r} 0 1 0 ${cx} ${cy + r} A ${r} ${r} 0 1 0 ${cx} ${cy - r} Z`;
+        }
+
+        const degrees = (minutesValue / 60) * 360;
+        const endAngleRad = (-degrees - 90) * (Math.PI / 180);
+
+        const startX = cx;
+        const startY = cy - r;
+        const endX = cx + r * Math.cos(endAngleRad);
+        const endY = cy + r * Math.sin(endAngleRad);
+
+        const largeArcFlag = degrees > 180 ? 1 : 0;
+        return `M ${cx} ${cy} L ${startX} ${startY} A ${r} ${r} 0 ${largeArcFlag} 0 ${endX.toFixed(2)} ${endY.toFixed(2)} Z`;
+      }
+
+      function formatMinutesSecondsLabel(totalSec, hira) {
+        const m = Math.floor(totalSec / 60);
+        const s = Math.floor(totalSec % 60);
+        if (hira) {
+          return s > 0 ? `${m}ふん${String(s).padStart(2, '0')}びょう` : `${m}ふん`;
+        }
+        return s > 0 ? `${m}分${String(s).padStart(2, '0')}秒` : `${m}分`;
+      }
+
+      function updateUI() {
+        const minsFloat = state.remainingSeconds / 60;
+
+        // 色の決定（残り3分以下で警告色にするオプション）
+        let activeColor = state.diskColor;
+        if (state.useWarningColor && state.remainingSeconds > 0 && state.remainingSeconds <= 180 && state.totalSeconds > 180) {
+          activeColor = state.warningColor;
+        }
+
+        // メイン盤面の扇形更新
+        const mainPath = calculateSectorPath(200, 200, 156, minsFloat);
+        els.timerSector.setAttribute('d', mainPath);
+        els.timerSector.setAttribute('fill', activeColor);
+
+        // ミニ盤面の扇形更新
+        const miniPath = calculateSectorPath(50, 50, 44, minsFloat);
+        els.miniTimerSector.setAttribute('d', miniPath);
+        els.miniTimerSector.setAttribute('fill', activeColor);
+
+        // つまみハンドルの位置更新
+        const degrees = (minsFloat / 60) * 360;
+        const handleRad = (-degrees - 90) * (Math.PI / 180);
+        const hx = 200 + 156 * Math.cos(handleRad);
+        const hy = 200 + 156 * Math.sin(handleRad);
+        els.dialHandle.setAttribute('transform', `translate(${(hx - 200).toFixed(1)}, ${(hy - 42).toFixed(1)})`);
+
+        // デジタル時間フォーマット
+        const m = Math.floor(state.remainingSeconds / 60);
+        const s = Math.ceil(state.remainingSeconds % 60);
+        const displayM = s === 60 ? m + 1 : m;
+        const displayS = s === 60 ? 0 : s;
+
+        let formattedTime = '';
+        if (state.showSeconds) {
+          formattedTime = `${String(displayM).padStart(2, '0')}:${String(displayS).padStart(2, '0')}`;
+        } else {
+          const ceilMins = Math.ceil(state.remainingSeconds / 60);
+          formattedTime = state.hiraganaMode ? `あと ${ceilMins} ふん` : `あと ${ceilMins} 分`;
+        }
+
+        els.digitalDisplay.textContent = formattedTime;
+        els.miniDigitalDisplay.textContent = `${String(displayM).padStart(2, '0')}:${String(displayS).padStart(2, '0')}`;
+
+        // 基準セット時間インジケーターの更新
+        const setLabel = formatMinutesSecondsLabel(state.totalSeconds, state.hiraganaMode);
+        els.setTimeIndicator.textContent = `セット：${setLabel}`;
+
+        // デジタル表示の表示/非表示切替
+        els.digitalDisplay.style.visibility = state.showDigital ? 'visible' : 'hidden';
+
+        // ボタンとバッジの状態更新
+        updateControlsUI();
+
+        // 最前面小窓（PiP / ポップアップ）が開いていれば同期更新
+        syncMiniWindowUI(activeColor, miniPath, displayM, displayS);
+      }
+
+      function updateControlsUI() {
+        // 1. スタート / 一時停止ボタンの表示更新
+        if (state.isRunning) {
+          els.btnStartPause.classList.remove('bg-emerald-600', 'hover:bg-emerald-700', 'border-emerald-800');
+          els.btnStartPause.classList.add('bg-amber-500', 'hover:bg-amber-600', 'border-amber-700');
+          els.iconStartPause.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+          els.textStartPause.innerHTML = state.hiraganaMode ? 'いちじていし' : '<ruby>一時停止<rt>いちじていし</rt></ruby>';
+
+          els.btnMiniStartPause.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
+          els.btnMiniStartPause.classList.add('bg-amber-500', 'hover:bg-amber-600');
+          els.iconMiniStartPause.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+
+          els.statusBadge.className = 'px-4 py-1 rounded-full text-sm font-bold bg-emerald-100 text-emerald-800';
+          els.statusBadge.innerHTML = state.hiraganaMode ? 'タイマーが うごいています' : 'タイマーが <ruby>動<rt>うご</rt></ruby>いています';
+        } else {
+          els.btnStartPause.classList.remove('bg-amber-500', 'hover:bg-amber-600', 'border-amber-700');
+          els.btnStartPause.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'border-emerald-800');
+          els.iconStartPause.innerHTML = '<polygon points="5 3 19 12 5 21 5 3"/>';
+          els.textStartPause.innerHTML = 'スタート';
+
+          els.btnMiniStartPause.classList.remove('bg-amber-500', 'hover:bg-amber-600');
+          els.btnMiniStartPause.classList.add('bg-emerald-600', 'hover:bg-emerald-700');
+          els.iconMiniStartPause.innerHTML = '<polygon points="5 3 19 12 5 21 5 3"/>';
+
+          if (state.remainingSeconds === 0 && state.totalSeconds > 0) {
+            els.statusBadge.className = 'px-4 py-1 rounded-full text-sm font-bold bg-rose-100 text-rose-800';
+            els.statusBadge.innerHTML = state.hiraganaMode ? 'じかんになりました' : '<ruby>時間<rt>じかん</rt></ruby>になりました';
+          } else if (state.remainingSeconds === 0 && state.totalSeconds === 0) {
+            els.statusBadge.className = 'px-4 py-1 rounded-full text-sm font-bold bg-slate-100 text-slate-700';
+            els.statusBadge.innerHTML = state.hiraganaMode ? 'じかんを セットしてください' : '<ruby>時間<rt>じかん</rt></ruby>を セットしてください';
+          } else {
+            els.statusBadge.className = 'px-4 py-1 rounded-full text-sm font-bold bg-slate-100 text-slate-700';
+            els.statusBadge.innerHTML = state.hiraganaMode ? 'とまっています' : '<ruby>止<rt>と</rt></ruby>まっています';
+          }
+        }
+
+        // 2. 「もどす（リセット）」ボタンのラベル更新（状態に応じて分かりやすくガイド）
+        const isAtInitialSetTime = Math.abs(state.remainingSeconds - state.totalSeconds) < 0.05;
+        if (!state.isRunning && isAtInitialSetTime && state.totalSeconds > 0) {
+          // すでに初期セット時間に戻っている状態 -> 次押すと「0にもどす（クリア）」
+          els.textResetMain.textContent = '0にもどす';
+          els.subtextResetMain.textContent = 'クリア';
+          els.textMiniReset.textContent = '0にもどす';
+        } else {
+          // カウント中・一時停止中・終了後 -> 次押すと「もどす（元の時間へ）」
+          els.textResetMain.textContent = 'もどす';
+          els.subtextResetMain.textContent = 'リセット';
+          els.textMiniReset.textContent = 'もどす';
+        }
+      }
+
+      // ===================================================================
+      // 5. タイマー動作ロジック（スタート・一時停止・確実なリセット・時間設定）
+      // ===================================================================
+      function startTimer() {
+        if (state.remainingSeconds <= 0) return;
+        if (state.isRunning) return;
+
+        // ドラッグ中フラグが残っていたら解除
+        isDraggingDial = false;
+
+        try {
+          initAudioContext();
+        } catch (err) {
+          // オーディオ初期化失敗時もタイマー自体は動かす
+        }
+
+        state.isRunning = true;
+        state.lastTickTime = performance.now();
+
+        state.timerInterval = setInterval(() => {
+          const now = performance.now();
+          const deltaSec = (now - state.lastTickTime) / 1000;
+          state.lastTickTime = now;
+
+          state.remainingSeconds = Math.max(0, state.remainingSeconds - deltaSec);
+          updateUI();
+
+          if (state.remainingSeconds <= 0) {
+            completeTimer();
+          }
+        }, 100);
+
+        updateUI();
+      }
+
+      function pauseTimer() {
+        state.isRunning = false;
+        if (state.timerInterval !== null) {
+          clearInterval(state.timerInterval);
+          state.timerInterval = null;
+        }
+        updateUI();
+      }
+
+      function toggleStartPause() {
+        if (state.isRunning) {
+          pauseTimer();
+        } else {
+          startTimer();
+        }
+      }
+
+      /**
+       * 【最優先修正】「もどす（リセット）」処理
+       * - 動作中・一時停止中・アラーム中を問わず即座に停止
+       * - 残り時間がセット時間と異なる場合は「最後にセットした時間」に復帰
+       * - すでにセット時間と同じ（かつ停止中）の場合は「0:00（クリア状態）」にリセット
+       */
+      function resetTimer() {
+        // ドラッグ状態を強制解除
+        isDraggingDial = false;
+
+        // 動作状態を判定
+        const wasRunning = state.isRunning;
+        const wasAlarming = state.isAlarming;
+        const isAtInitialSetTime = Math.abs(state.remainingSeconds - state.totalSeconds) < 0.05;
+
+        // 1. タイマーとアラームを無条件で即時停止
+        pauseTimer();
+        stopAlarm();
+
+        // 2. 戻り先の時間を決定
+        if (!wasRunning && !wasAlarming && isAtInitialSetTime && state.totalSeconds > 0) {
+          // すでに元のセット時間に戻っている状態で再度押された場合は 0:00（クリア）にする
+          state.totalSeconds = 0;
+          state.remainingSeconds = 0;
+        } else {
+          // カウント経過後・一時停止中・終了後は「最後にセットした時間」へ確実に戻す
+          state.remainingSeconds = state.totalSeconds;
+        }
+
+        // 3. 視覚フィードバック（盤面とデジタルカードが軽く弾む）
+        triggerResetVisualFeedback();
+
+        // 4. UIを即時再描画
+        updateUI();
+      }
+
+      function triggerResetVisualFeedback() {
+        if (els.dialCard) {
+          els.dialCard.classList.remove('animate-reset-pop');
+          void els.dialCard.offsetWidth; // リフロー強制
+          els.dialCard.classList.add('animate-reset-pop');
+        }
+        if (els.digitalCard) {
+          els.digitalCard.classList.remove('animate-reset-pop');
+          void els.digitalCard.offsetWidth;
+          els.digitalCard.classList.add('animate-reset-pop');
+        }
+      }
+
+      function setTimeSeconds(seconds, updateTotal = true) {
+        const clamped = Math.max(0, Math.min(3600, Math.round(seconds)));
+        state.remainingSeconds = clamped;
+        if (updateTotal) {
+          state.totalSeconds = clamped;
+        }
+        updateUI();
+      }
+
+      function completeTimer() {
+        pauseTimer();
+        state.remainingSeconds = 0;
+        updateUI();
+        triggerAlarm();
+      }
+
+      // ===================================================================
+      // 6. 盤面の直接ドラッグ＆タップによる直感的な時間設定
+      // ===================================================================
+      let isDraggingDial = false;
+
+      function handleDialPointer(clientX, clientY) {
+        const rect = els.timerSvg.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+
+        // 12時方向（上）を0度とし、反時計回りの角度（0〜360度）を計算
+        let angleFromTopCCW = Math.atan2(-dx, -dy) * (180 / Math.PI);
+        if (angleFromTopCCW < 0) {
+          angleFromTopCCW += 360;
+        }
+
+        let minutes = Math.round((angleFromTopCCW / 360) * 60);
+        if (minutes === 0 && state.remainingSeconds > 1800) {
+          minutes = 60;
+        }
+
+        setTimeSeconds(minutes * 60, true);
+      }
+
+      els.timerSvg.addEventListener('pointerdown', (e) => {
+        if (state.isAlarming) stopAlarm();
+        if (state.isRunning) pauseTimer();
+        isDraggingDial = true;
+        try {
+          els.timerSvg.setPointerCapture(e.pointerId);
+        } catch (err) {}
+        handleDialPointer(e.clientX, e.clientY);
+      });
+
+      els.timerSvg.addEventListener('pointermove', (e) => {
+        if (!isDraggingDial) return;
+        handleDialPointer(e.clientX, e.clientY);
+      });
+
+      const endDialDrag = (e) => {
+        if (isDraggingDial) {
+          isDraggingDial = false;
+          try {
+            if (e && e.pointerId !== undefined) {
+              els.timerSvg.releasePointerCapture(e.pointerId);
+            }
+          } catch (err) {}
+        }
+      };
+
+      els.timerSvg.addEventListener('pointerup', endDialDrag);
+      els.timerSvg.addEventListener('pointercancel', endDialDrag);
+
+      // ===================================================================
+      // 7. Web Audio API による多彩なアラーム音合成（6種類・外部ファイル不要）
+      // ===================================================================
+      let audioCtx = null;
+
+      function initAudioContext() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+      }
+
+      function playSoundPattern(type, vol) {
+        if (type === 'none' || vol <= 0) return;
+        initAudioContext();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+
+        const playTone = (freq, startTime, duration, waveType = 'sine', gainScale = 1.0) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = waveType;
+          osc.frequency.setValueAtTime(freq, startTime);
+
+          const peakGain = vol * gainScale * 0.5;
+          gain.gain.setValueAtTime(0.001, startTime);
+          gain.gain.exponentialRampToValueAtTime(Math.max(0.002, peakGain), startTime + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+
+          osc.start(startTime);
+          osc.stop(startTime + duration + 0.05);
+        };
+
+        switch (type) {
+          case 'chime':
+            // やさしいチャイム（キン・コン・カン・コン：F4 - A4 - G4 - C4）
+            playTone(349.23, now + 0.0, 0.55, 'sine', 0.9);
+            playTone(440.00, now + 0.45, 0.55, 'sine', 0.9);
+            playTone(392.00, now + 0.90, 0.55, 'sine', 0.9);
+            playTone(261.63, now + 1.35, 0.90, 'sine', 1.0);
+            break;
+
+          case 'marimba':
+            // 木琴（ポロンポロン：C5 - E5 - G5 - C6）
+            playTone(523.25, now + 0.0, 0.25, 'triangle', 1.0);
+            playTone(659.25, now + 0.18, 0.25, 'triangle', 1.0);
+            playTone(783.99, now + 0.36, 0.25, 'triangle', 1.0);
+            playTone(1046.50, now + 0.54, 0.45, 'triangle', 1.0);
+            break;
+
+          case 'bird':
+            // 小鳥のさえずり（ピピッ、ピピッ）
+            const chirp = (t) => {
+              const osc = audioCtx.createOscillator();
+              const gain = audioCtx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(1800, t);
+              osc.frequency.exponentialRampToValueAtTime(2600, t + 0.08);
+              gain.gain.setValueAtTime(0.001, t);
+              gain.gain.exponentialRampToValueAtTime(Math.max(0.002, vol * 0.35), t + 0.02);
+              gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+              osc.connect(gain);
+              gain.connect(audioCtx.destination);
+              osc.start(t);
+              osc.stop(t + 0.12);
+            };
+            chirp(now + 0.0);
+            chirp(now + 0.15);
+            chirp(now + 0.55);
+            chirp(now + 0.70);
+            break;
+
+          case 'beep':
+            // 電子ベル（ピピピピッ）
+            for (let i = 0; i < 4; i++) {
+              playTone(880, now + i * 0.14, 0.09, 'square', 0.35);
+            }
+            break;
+
+          case 'glockenspiel':
+            // 鉄琴の和音（キラキラ音）
+            playTone(1046.50, now + 0.0, 0.8, 'sine', 0.6);
+            playTone(1318.51, now + 0.12, 0.8, 'sine', 0.6);
+            playTone(1567.98, now + 0.24, 0.9, 'sine', 0.6);
+            playTone(2093.00, now + 0.36, 1.1, 'sine', 0.5);
+            break;
+        }
+      }
+
+      function triggerAlarm() {
+        state.isAlarming = true;
+        els.alarmOverlay.classList.remove('hidden');
+        els.alarmOverlay.classList.add('flex');
+        updateUI();
+
+        if (navigator.vibrate) {
+          try {
+            navigator.vibrate([300, 150, 300, 150, 500]);
+          } catch (err) {}
+        }
+
+        playSoundPattern(state.soundType, state.volume);
+
+        if (state.soundDuration === 'once') {
+          return;
+        }
+
+        state.alarmLoopTimer = setInterval(() => {
+          if (!state.isAlarming) return;
+          playSoundPattern(state.soundType, state.volume);
+        }, 2200);
+
+        if (state.soundDuration === '5sec') {
+          state.alarmStopTimeout = setTimeout(() => {
+            if (state.alarmLoopTimer) {
+              clearInterval(state.alarmLoopTimer);
+              state.alarmLoopTimer = null;
+            }
+          }, 5000);
+        }
+      }
+
+      function stopAlarm() {
+        state.isAlarming = false;
+        els.alarmOverlay.classList.add('hidden');
+        els.alarmOverlay.classList.remove('flex');
+        updateUI();
+
+        if (state.alarmLoopTimer) {
+          clearInterval(state.alarmLoopTimer);
+          state.alarmLoopTimer = null;
+        }
+        if (state.alarmStopTimeout) {
+          clearTimeout(state.alarmStopTimeout);
+          state.alarmStopTimeout = null;
+        }
+      }
+
+      // ===================================================================
+      // 8. UD（ユニバーサルデザイン）切替・テーマ・カラー設定
+      // ===================================================================
+      function initColorPalette() {
+        els.colorPalette.innerHTML = colorOptions.map((c, idx) => `
+          <button type="button" data-color="${c.hex}" class="color-choice-btn p-2 rounded-xl border-2 ${idx === 0 ? 'border-slate-900 ring-2 ring-indigo-500' : 'border-slate-200'} bg-white flex flex-col items-center gap-1 hover:bg-slate-50 transition active:scale-95">
+            <span class="w-7 h-7 rounded-full border border-black/20 shadow-inner pointer-events-none" style="background-color: ${c.hex}"></span>
+            <span class="text-xs font-bold text-slate-800 leading-tight text-center pointer-events-none">${c.name}</span>
+          </button>
+        `).join('');
+
+        document.querySelectorAll('.color-choice-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.diskColor = btn.dataset.color;
+            document.querySelectorAll('.color-choice-btn').forEach(b => {
+              b.classList.remove('border-slate-900', 'ring-2', 'ring-indigo-500');
+              b.classList.add('border-slate-200');
+            });
+            btn.classList.remove('border-slate-200');
+            btn.classList.add('border-slate-900', 'ring-2', 'ring-indigo-500');
+            updateUI();
+          });
+        });
+      }
+
+      function applyTheme(theme) {
+        state.theme = theme;
+        const targets = document.querySelectorAll('.dark-target');
+        const subs = document.querySelectorAll('.dark-sub');
+        const dialNumbers = document.querySelectorAll('.dial-number');
+
+        document.querySelectorAll('.theme-btn').forEach(btn => {
+          if (btn.dataset.theme === theme) {
+            btn.classList.add('border-indigo-600', 'ring-2', 'ring-indigo-400');
+          } else {
+            btn.classList.remove('border-indigo-600', 'ring-2', 'ring-indigo-400');
+          }
+        });
+
+        if (theme === 'dark') {
+          els.body.className = 'bg-slate-950 text-white min-h-screen transition-colors duration-300 flex flex-col' + (state.hiraganaMode ? ' hiragana-mode' : '');
+          targets.forEach(el => {
+            el.classList.remove('bg-white', 'bg-[#FDFBF7]', 'border-slate-200');
+            el.classList.add('bg-slate-900', 'border-slate-700', 'text-white');
+          });
+          subs.forEach(el => {
+            el.classList.remove('bg-slate-50', 'border-slate-200');
+            el.classList.add('bg-slate-800', 'border-slate-700', 'text-white');
+          });
+          els.digitalDisplay.classList.remove('text-slate-900');
+          els.digitalDisplay.classList.add('text-white');
+          els.dialBgCircle.setAttribute('fill', '#1e293b');
+          els.dialBgCircle.setAttribute('stroke', '#475569');
+          dialNumbers.forEach(n => n.setAttribute('fill', '#f8fafc'));
+        } else if (theme === 'cream') {
+          els.body.className = 'bg-[#F5EFE0] text-slate-900 min-h-screen transition-colors duration-300 flex flex-col' + (state.hiraganaMode ? ' hiragana-mode' : '');
+          targets.forEach(el => {
+            el.classList.remove('bg-white', 'bg-slate-900', 'border-slate-700', 'text-white');
+            el.classList.add('bg-[#FDFBF7]', 'border-amber-200', 'text-slate-900');
+          });
+          subs.forEach(el => {
+            el.classList.remove('bg-slate-800', 'border-slate-700', 'text-white');
+            el.classList.add('bg-[#F7F2E7]', 'border-amber-200', 'text-slate-900');
+          });
+          els.digitalDisplay.classList.remove('text-white');
+          els.digitalDisplay.classList.add('text-slate-900');
+          els.dialBgCircle.setAttribute('fill', '#FDFBF7');
+          els.dialBgCircle.setAttribute('stroke', '#d6cbb5');
+          dialNumbers.forEach(n => n.setAttribute('fill', '#1e293b'));
+        } else {
+          els.body.className = 'bg-slate-50 text-slate-900 min-h-screen transition-colors duration-300 flex flex-col' + (state.hiraganaMode ? ' hiragana-mode' : '');
+          targets.forEach(el => {
+            el.classList.remove('bg-slate-900', 'bg-[#FDFBF7]', 'border-slate-700', 'border-amber-200', 'text-white');
+            el.classList.add('bg-white', 'border-slate-200', 'text-slate-900');
+          });
+          subs.forEach(el => {
+            el.classList.remove('bg-slate-800', 'bg-[#F7F2E7]', 'border-slate-700', 'border-amber-200', 'text-white');
+            el.classList.add('bg-slate-50', 'border-slate-200', 'text-slate-900');
+          });
+          els.digitalDisplay.classList.remove('text-white');
+          els.digitalDisplay.classList.add('text-slate-900');
+          els.dialBgCircle.setAttribute('fill', '#ffffff');
+          els.dialBgCircle.setAttribute('stroke', '#cbd5e1');
+          dialNumbers.forEach(n => n.setAttribute('fill', '#0f172a'));
+        }
+      }
+
+      const textDictionary = {
+        app_subtitle: {
+          ruby: '<ruby>残<rt>のこ</rt></ruby>りの <ruby>時間<rt>じかん</rt></ruby>が <ruby>見<rt>み</rt></ruby>えるタイマー',
+          hira: 'のこりの じかんが みえるタイマー'
+        },
+        btn_mini: {
+          ruby: '<ruby>小<rt>ちい</rt></ruby>さくする',
+          hira: 'ちいさくする'
+        },
+        btn_settings: {
+          ruby: '<ruby>設定<rt>せってい</rt></ruby>',
+          hira: 'せってい'
+        },
+        settings_title: {
+          ruby: 'タイマーの <ruby>設定<rt>せってい</rt></ruby>（おと・いろ）',
+          hira: 'タイマーの せってい（おと・いろ）'
+        },
+        sound_type: {
+          ruby: 'アラームの <ruby>音<rt>おと</rt></ruby>',
+          hira: 'アラームの おと'
+        },
+        volume: {
+          ruby: '<ruby>音量<rt>おんりょう</rt></ruby>',
+          hira: 'おんりょう'
+        },
+        test_sound: {
+          ruby: '▶ ためし<ruby>聴<rt>ぎ</rt></ruby>き',
+          hira: '▶ ためしぎき'
+        },
+        sound_duration: {
+          ruby: '<ruby>鳴<rt>な</rt></ruby>らす <ruby>時間<rt>じかん</rt></ruby>',
+          hira: 'ならす じかん'
+        },
+        disk_color: {
+          ruby: 'タイマーの <ruby>色<rt>いろ</rt></ruby>（CUD配慮）',
+          hira: 'タイマーの いろ'
+        },
+        warning_opt: {
+          ruby: '<ruby>残<rt>のこ</rt></ruby>り3分で <ruby>黄色<rt>きいろ</rt></ruby>にする',
+          hira: 'のこり3ふんで きいろにする'
+        },
+        screen_theme: {
+          ruby: '<ruby>画面<rt>がめん</rt></ruby>の <ruby>見<rt>み</rt></ruby>やすさ',
+          hira: 'がめんの みやすさ'
+        },
+        show_digital: {
+          ruby: 'デジタルの <ruby>数字<rt>すうじ</rt></ruby>を <ruby>表示<rt>ひょうじ</rt></ruby>',
+          hira: 'デジタルの すうじを ひょうじ'
+        },
+        show_seconds: {
+          ruby: '「<ruby>秒<rt>びょう</rt></ruby>」も <ruby>表示<rt>ひょうじ</rt></ruby>する',
+          hira: '「びょう」も ひょうじする'
+        },
+        dial_hint: {
+          ruby: '👆 <ruby>円<rt>えん</rt></ruby>を ゆびや マウスで なぞって <ruby>時間<rt>じかん</rt></ruby>を セットできます',
+          hira: '👆 えんを ゆびや マウスで なぞって じかんを セットできます'
+        },
+        remaining_label: {
+          ruby: '<ruby>残<rt>のこ</rt></ruby>りの <ruby>時間<rt>じかん</rt></ruby>',
+          hira: 'のこりの じかん'
+        },
+        adjust_label: {
+          ruby: '<ruby>時間<rt>じかん</rt></ruby>を <ruby>変<rt>か</rt></ruby>える',
+          hira: 'じかんを かえる'
+        },
+        preset_label: {
+          ruby: '⚡ よく <ruby>使<rt>つか</rt></ruby>う <ruby>時間<rt>じかん</rt></ruby>',
+          hira: '⚡ よく つかう じかん'
+        },
+        timeup_title: {
+          ruby: '<ruby>時間<rt>じかん</rt></ruby>になりました！',
+          hira: 'じかんになりました！'
+        },
+        timeup_sub: {
+          ruby: 'おわりの <ruby>合図<rt>あいず</rt></ruby>です',
+          hira: 'おわりの あいずです'
+        },
+        pip_banner_title: {
+          ruby: '<ruby>右下<rt>みぎした</rt></ruby>に <ruby>最前面<rt>さいぜんめん</rt></ruby>で <ruby>表示中<rt>ひょうじちゅう</rt></ruby>です',
+          hira: 'みぎしたに さいぜんめんで ひょうじちゅうです'
+        },
+        pip_banner_desc: {
+          ruby: 'ほかのサイトや スライドを <ruby>開<rt>ひら</rt></ruby>いても、<ruby>画面<rt>がめん</rt></ruby>の <ruby>右下<rt>みぎした</rt></ruby>に いちばん<ruby>上<rt>うえ</rt></ruby>で <ruby>表示<rt>ひょうじ</rt></ruby>されつづけます。',
+          hira: 'ほかのサイトや スライドを ひらいても、がめんの みぎしたに いちばんうえで ひょうじされつづけます。'
+        },
+        btn_return_large: {
+          ruby: 'もとの <ruby>大<rt>おお</rt></ruby>きさに もどす',
+          hira: 'もとの おおきさに もどす'
+        }
+      };
+
+      function toggleKanaMode() {
+        state.hiraganaMode = !state.hiraganaMode;
+        els.body.classList.toggle('hiragana-mode', state.hiraganaMode);
+        els.kanaModeLabel.textContent = state.hiraganaMode ? '漢字＋ふりがな' : 'ひらがな表示';
+
+        document.querySelectorAll('[data-text]').forEach(el => {
+          const key = el.dataset.text;
+          if (textDictionary[key]) {
+            el.innerHTML = state.hiraganaMode ? textDictionary[key].hira : textDictionary[key].ruby;
+          }
+        });
+
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+          const m = btn.dataset.minutes;
+          btn.textContent = state.hiraganaMode ? `${m}ふん` : `${m}分`;
+        });
+        document.querySelectorAll('.adjust-btn').forEach(btn => {
+          const adj = parseInt(btn.dataset.adjust, 10);
+          if (adj === -60) btn.textContent = state.hiraganaMode ? '−1ふん' : '−1分';
+          if (adj === 60) btn.textContent = state.hiraganaMode ? '＋1ふん' : '＋1分';
+          if (adj === -10) btn.textContent = state.hiraganaMode ? '−10びょう' : '−10秒';
+          if (adj === 10) btn.textContent = state.hiraganaMode ? '＋10びょう' : '＋10秒';
+        });
+
+        updateUI();
+      }
+
+      // ===================================================================
+      // 9. 最前面・右下固定ミニモード（Document PiP / 独立小窓 / インライン右下固定）
+      // ===================================================================
+      function buildMiniWindowHTML() {
+        return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>UDタイムタイマー（右下・最前面）</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: 'BIZ UDPGothic', 'UD Digi Kyokasho N-R', 'Hiragino Maru Gothic ProN', 'Yu Gothic', sans-serif;
+      background: #ffffff; color: #0f172a;
+    }
+    body.theme-cream { background: #FDFBF7; color: #0f172a; }
+    body.theme-dark { background: #0f172a; color: #ffffff; }
+    @keyframes alarm-blink {
+      0%, 100% { background-color: #fef08a; color: #0f172a; }
+      50% { background-color: #fecaca; color: #0f172a; }
+    }
+    body.is-alarming { animation: alarm-blink 1s infinite ease-in-out; }
+    .container {
+      width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 12px; gap: 10px;
+      border: 3px solid #1e293b; border-radius: 16px;
+    }
+    body.theme-dark .container { border-color: #64748b; }
+    .dial-wrap { width: 64px; height: 64px; flex-shrink: 0; }
+    .time-box { display: flex; flex-direction: column; justify-content: center; min-width: 96px; }
+    .time-text { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: -0.02em; }
+    .status-text { font-size: 11px; font-weight: 700; opacity: 0.8; margin-top: 3px; }
+    .btn-group { display: flex; align-items: center; gap: 6px; }
+    button {
+      border: none; border-radius: 12px; font-family: inherit; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+    button:active { transform: scale(0.94); }
+    .btn-play { width: 44px; height: 44px; background: #059669; color: #ffffff; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+    .btn-play.is-running { background: #f59e0b; }
+    .btn-reset { height: 44px; padding: 0 10px; background: #e2e8f0; color: #0f172a; border: 1.5px solid #94a3b8; font-size: 13px; }
+    .btn-expand { height: 44px; padding: 0 10px; background: #4f46e5; color: #ffffff; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="dial-wrap">
+      <svg viewBox="0 0 100 100" style="width:100%;height:100%;">
+        <circle id="pip-dial-bg" cx="50" cy="50" r="45" fill="#f8fafc" stroke="#94a3b8" stroke-width="3" />
+        <path id="pip-timer-sector" d="" fill="#E11D48" />
+        <circle cx="50" cy="50" r="6" fill="#1e293b" />
+      </svg>
+    </div>
+    <div class="time-box">
+      <div id="pip-digital-time" class="time-text">10:00</div>
+      <div id="pip-status-label" class="status-text">とまっています</div>
+    </div>
+    <div class="btn-group">
+      <button type="button" id="pip-btn-start" class="btn-play" title="スタート / 一時停止">
+        <svg id="pip-icon-start" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+          <polygon points="5 3 19 12 5 21 5 3"/>
+        </svg>
+      </button>
+      <button type="button" id="pip-btn-reset" class="btn-reset" title="もどす（リセット）">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+        <span id="pip-text-reset">もどす</span>
+      </button>
+      <button type="button" id="pip-btn-expand" class="btn-expand" title="もとの大きさに戻す">
+        <span>大きく</span>
+      </button>
+    </div>
+  </div>
+</body>
+</html>`;
+      }
+
+      function setupMiniWindowEvents(win) {
+        if (!win || !win.document) return;
+        const doc = win.document;
+
+        const btnStart = doc.getElementById('pip-btn-start');
+        const btnReset = doc.getElementById('pip-btn-reset');
+        const btnExpand = doc.getElementById('pip-btn-expand');
+
+        if (btnStart) {
+          btnStart.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (state.isAlarming) {
+              stopAlarm();
+            } else {
+              toggleStartPause();
+            }
+          });
+        }
+        if (btnReset) {
+          btnReset.addEventListener('click', (e) => {
+            e.preventDefault();
+            resetTimer();
+          });
+        }
+        if (btnExpand) {
+          btnExpand.addEventListener('click', (e) => {
+            e.preventDefault();
+            exitMiniMode();
+          });
+        }
+
+        // 小窓側が閉じられたときの復帰処理
+        win.addEventListener('pagehide', () => {
+          if (state.isMiniMode && state.miniWindow === win) {
+            state.miniWindow = null;
+            state.miniWindowType = null;
+            exitMiniMode();
+          }
+        });
+        win.addEventListener('beforeunload', () => {
+          if (state.isMiniMode && state.miniWindow === win) {
+            state.miniWindow = null;
+            state.miniWindowType = null;
+            exitMiniMode();
+          }
+        });
+      }
+
+      function positionWindowBottomRight(win, width, height) {
+        try {
+          const availLeft = window.screen.availLeft || 0;
+          const availTop = window.screen.availTop || 0;
+          const availWidth = window.screen.availWidth || window.screen.width;
+          const availHeight = window.screen.availHeight || window.screen.height;
+          const targetX = Math.max(availLeft, availLeft + availWidth - width - 16);
+          const targetY = Math.max(availTop, availTop + availHeight - height - 16);
+          win.resizeTo(width, height);
+          win.moveTo(targetX, targetY);
+        } catch (err) {
+          // ブラウザのセキュリティ制限で移動できない場合は無視
+        }
+      }
+
+      function syncMiniWindowUI(activeColor, miniPath, displayM, displayS) {
+        const win = state.miniWindow;
+        if (!win || win.closed || !win.document) return;
+
+        try {
+          const doc = win.document;
+          const body = doc.body;
+          if (!body) return;
+
+          // テーマとアラーム状態
+          body.className = '';
+          if (state.theme === 'cream') body.classList.add('theme-cream');
+          if (state.theme === 'dark') body.classList.add('theme-dark');
+          if (state.isAlarming) body.classList.add('is-alarming');
+
+          const dialBg = doc.getElementById('pip-dial-bg');
+          if (dialBg) {
+            dialBg.setAttribute('fill', state.theme === 'dark' ? '#1e293b' : '#f8fafc');
+          }
+
+          // 扇形と時間
+          const sector = doc.getElementById('pip-timer-sector');
+          if (sector) {
+            sector.setAttribute('d', miniPath);
+            sector.setAttribute('fill', activeColor);
+          }
+
+          const timeText = doc.getElementById('pip-digital-time');
+          if (timeText) {
+            timeText.textContent = `${String(displayM).padStart(2, '0')}:${String(displayS).padStart(2, '0')}`;
+          }
+
+          // ステータスラベル
+          const statusLabel = doc.getElementById('pip-status-label');
+          if (statusLabel) {
+            if (state.isAlarming) {
+              statusLabel.textContent = 'じかんになりました！';
+            } else if (state.isRunning) {
+              statusLabel.textContent = 'うごいています（右下固定）';
+            } else {
+              statusLabel.textContent = 'とまっています（右下固定）';
+            }
+          }
+
+          // スタート/一時停止ボタン
+          const btnStart = doc.getElementById('pip-btn-start');
+          const iconStart = doc.getElementById('pip-icon-start');
+          if (btnStart && iconStart) {
+            if (state.isRunning) {
+              btnStart.classList.add('is-running');
+              iconStart.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+            } else {
+              btnStart.classList.remove('is-running');
+              iconStart.innerHTML = '<polygon points="5 3 19 12 5 21 5 3"/>';
+            }
+          }
+
+          // もどす（リセット）ボタンラベル
+          const textReset = doc.getElementById('pip-text-reset');
+          if (textReset) {
+            const isAtInitialSetTime = Math.abs(state.remainingSeconds - state.totalSeconds) < 0.05;
+            textReset.textContent = (!state.isRunning && isAtInitialSetTime && state.totalSeconds > 0) ? '0にもどす' : 'もどす';
+          }
+        } catch (err) {
+          // ウィンドウ破棄直前のアクセスエラーを安全に無視
+        }
+      }
+
+      async function enterMiniMode() {
+        if (state.isMiniMode) return;
+        const miniWidth = 370;
+        const miniHeight = 112;
+
+        // 1. 最優先：Document Picture-in-Picture API（他のサイト・別タブ・別アプリの上でも常に最前面に表示）
+        if ('documentPictureInPicture' in window && window.self === window.top) {
+          try {
+            const pipWin = await window.documentPictureInPicture.requestWindow({
+              width: miniWidth,
+              height: miniHeight
+            });
+            pipWin.document.open();
+            pipWin.document.write(buildMiniWindowHTML());
+            pipWin.document.close();
+
+            state.isMiniMode = true;
+            state.miniWindow = pipWin;
+            state.miniWindowType = 'pip';
+
+            setupMiniWindowEvents(pipWin);
+            positionWindowBottomRight(pipWin, miniWidth, miniHeight);
+
+            els.normalContainer.classList.add('hidden');
+            els.miniWidget.classList.add('hidden');
+            els.pipActiveBanner.classList.remove('hidden');
+            els.pipActiveBanner.classList.add('flex');
+
+            updateUI();
+            return;
+          } catch (err) {
+            // PiPが拒否された場合は次のフォールバックへ進む
+          }
+        }
+
+        // 2. フォールバックA：独立ポップアップ小窓を画面右下に開く
+        try {
+          const availLeft = window.screen.availLeft || 0;
+          const availTop = window.screen.availTop || 0;
+          const availWidth = window.screen.availWidth || window.screen.width;
+          const availHeight = window.screen.availHeight || window.screen.height;
+          const left = Math.max(availLeft, availLeft + availWidth - miniWidth - 16);
+          const top = Math.max(availTop, availTop + availHeight - miniHeight - 16);
+
+          const features = `popup=yes,width=${miniWidth},height=${miniHeight},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no,resizable=yes,scrollbars=no`;
+          const popupWin = window.open('', 'UDTimeTimerMiniWindow', features);
+
+          if (popupWin && !popupWin.closed) {
+            popupWin.document.open();
+            popupWin.document.write(buildMiniWindowHTML());
+            popupWin.document.close();
+
+            state.isMiniMode = true;
+            state.miniWindow = popupWin;
+            state.miniWindowType = 'popup';
+
+            setupMiniWindowEvents(popupWin);
+            positionWindowBottomRight(popupWin, miniWidth, miniHeight);
+            popupWin.focus();
+
+            els.normalContainer.classList.add('hidden');
+            els.miniWidget.classList.add('hidden');
+            els.pipActiveBanner.classList.remove('hidden');
+            els.pipActiveBanner.classList.add('flex');
+
+            updateUI();
+            return;
+          }
+        } catch (err) {
+          // ポップアップブロック時などは次のインライン右下固定へ進む
+        }
+
+        // 3. フォールバックB：画面内の右下（bottom: 16px, right: 16px）に最前面固定表示
+        state.isMiniMode = true;
+        state.miniWindow = null;
+        state.miniWindowType = 'inline';
+
+        els.normalContainer.classList.add('hidden');
+        els.pipActiveBanner.classList.add('hidden');
+        els.pipActiveBanner.classList.remove('flex');
+        els.miniWidget.classList.remove('hidden');
+        els.miniWidget.style.top = 'auto';
+        els.miniWidget.style.left = 'auto';
+        els.miniWidget.style.bottom = '16px';
+        els.miniWidget.style.right = '16px';
+        els.miniWidget.style.transform = 'none';
+
+        updateUI();
+      }
+
+      function exitMiniMode() {
+        const win = state.miniWindow;
+        state.isMiniMode = false;
+        state.miniWindow = null;
+        state.miniWindowType = null;
+
+        if (win && !win.closed) {
+          try {
+            win.close();
+          } catch (err) {}
+        }
+
+        els.miniWidget.classList.add('hidden');
+        els.pipActiveBanner.classList.add('hidden');
+        els.pipActiveBanner.classList.remove('flex');
+        els.normalContainer.classList.remove('hidden');
+        updateUI();
+      }
+
+      // ===================================================================
+      // 10. イベントリスナーの確実な登録
+      // ===================================================================
+      // スタート・一時停止
+      els.btnStartPause.addEventListener('click', (e) => {
+        e.preventDefault();
+        toggleStartPause();
+      });
+      els.btnMiniStartPause.addEventListener('click', (e) => {
+        e.preventDefault();
+        toggleStartPause();
+      });
+
+      // もどす（リセット）ボタン（通常モード・ミニモード・アラーム画面）
+      els.btnReset.addEventListener('click', (e) => {
+        e.preventDefault();
+        resetTimer();
+      });
+      els.btnMiniReset.addEventListener('click', (e) => {
+        e.preventDefault();
+        resetTimer();
+      });
+      els.btnAlarmReset.addEventListener('click', (e) => {
+        e.preventDefault();
+        resetTimer();
+      });
+
+      // アラーム停止のみ
+      els.btnStopAlarm.addEventListener('click', (e) => {
+        e.preventDefault();
+        stopAlarm();
+      });
+
+      // ふりがな・ひらがな切替
+      els.btnToggleKana.addEventListener('click', toggleKanaMode);
+
+      // ミニモード切替
+      els.btnEnterMini.addEventListener('click', enterMiniMode);
+      els.btnExitMini.addEventListener('click', exitMiniMode);
+      els.btnBannerExitMini.addEventListener('click', exitMiniMode);
+
+      // 設定パネル開閉
+      els.btnToggleSettings.addEventListener('click', () => {
+        els.settingsPanel.classList.toggle('hidden');
+      });
+      els.btnCloseSettings.addEventListener('click', () => {
+        els.settingsPanel.classList.add('hidden');
+      });
+
+      // プリセット時間ボタン
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          pauseTimer();
+          stopAlarm();
+          const mins = parseInt(btn.dataset.minutes, 10);
+          setTimeSeconds(mins * 60, true);
+        });
+      });
+
+      // 微調整ボタン（+1分, -1分, +10秒, -10秒）
+      document.querySelectorAll('.adjust-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (state.isAlarming) stopAlarm();
+          const diff = parseInt(btn.dataset.adjust, 10);
+          const nextSec = Math.max(0, Math.min(3600, state.remainingSeconds + diff));
+          // 停止中なら基準セット時間も更新
+          setTimeSeconds(nextSec, !state.isRunning);
+        });
+      });
+
+      // アラーム音・音量・鳴動時間の設定変更
+      els.selectSound.addEventListener('change', (e) => {
+        state.soundType = e.target.value;
+      });
+      els.inputVolume.addEventListener('input', (e) => {
+        state.volume = parseFloat(e.target.value);
+      });
+      els.btnTestSound.addEventListener('click', () => {
+        playSoundPattern(state.soundType, state.volume);
+      });
+      els.selectDuration.addEventListener('change', (e) => {
+        state.soundDuration = e.target.value;
+      });
+
+      // テーマ切替
+      document.querySelectorAll('.theme-btn').forEach(btn => {
+        btn.addEventListener('click', () => applyTheme(btn.dataset.theme));
+      });
+
+      // 表示チェックボックス
+      els.chkWarningColor.addEventListener('change', (e) => {
+        state.useWarningColor = e.target.checked;
+        updateUI();
+      });
+      els.chkShowDigital.addEventListener('change', (e) => {
+        state.showDigital = e.target.checked;
+        updateUI();
+      });
+      els.chkShowSeconds.addEventListener('change', (e) => {
+        state.showSeconds = e.target.checked;
+        updateUI();
+      });
+
+      // キーボードショートカット（Spaceでスタート/停止、Escape/Rでリセット）
+      document.addEventListener('keydown', (e) => {
+        if (document.activeElement && (document.activeElement.tagName === 'SELECT' || document.activeElement.tagName === 'INPUT')) {
+          return;
+        }
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (state.isAlarming) {
+            stopAlarm();
+          } else {
+            toggleStartPause();
+          }
+        } else if (e.code === 'KeyR' || e.code === 'Escape') {
+          e.preventDefault();
+          resetTimer();
+        }
+      });
+
+      // ===================================================================
+      // 11. 初期描画の実行
+      // ===================================================================
+      buildDialFace();
+      initColorPalette();
+      updateUI();
+    })();
+  </script>
+</body>
+</html>
